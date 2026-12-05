@@ -28,6 +28,17 @@ export const isPhone = (info: TestInfo) => info.project.name === "phone";
 /** An address of its own for each project, so one project's lockout does not lock the other. */
 export const lockedAddress = (info: TestInfo) => (isPhone(info) ? "203.0.113.12" : "203.0.113.11");
 
+/**
+ * The day of a moment as the Chinese interface writes it ("2026年12月4日"), in the time zone the browser runs in.
+ * The fake core's times follow the clock, so a test works the day out from the time it was given; a year or a
+ * month written into a test fails as soon as the calendar moves on.
+ */
+export function zhDay(iso: string, timeZone?: string) {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone, year: "numeric", month: "numeric", day: "numeric" }).formatToParts(new Date(iso));
+  const part = (type: string) => parts.find((p) => p.type === type)!.value;
+  return `${part("year")}年${part("month")}月${part("day")}日`;
+}
+
 export const said = (page: Page) => page.getByTestId("said");
 export const row = (page: Page, email: string) => page.locator(`tr[data-email="${email}"]`);
 

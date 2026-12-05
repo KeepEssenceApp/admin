@@ -1,6 +1,6 @@
 // Every page shows its data.
 import { expect, test } from "@playwright/test";
-import { isPhone, reset, row, setFake, signIn } from "./helpers";
+import { isPhone, reset, row, setFake, signIn, zhDay } from "./helpers";
 
 test.beforeEach(async ({ request }) => reset(request));
 
@@ -193,7 +193,7 @@ test("waitlist: the download has the site's columns and guards formulas", async 
   expect(res.headers()["content-disposition"]).toContain("attachment");
 });
 
-test("invitations: the list with invited and joined times", async ({ page }) => {
+test("invitations: the list with invited and joined times", async ({ page, timezoneId }) => {
   await signIn(page, "/invites");
   await expect(page.locator("tbody tr")).toHaveCount(68);
   // Newest first: the four that have not joined were invited last.
@@ -205,7 +205,10 @@ test("invitations: the list with invited and joined times", async ({ page }) => 
   await expect(pending.getByRole("button", { name: "撤回" })).toBeVisible();
   await expect(pending.getByRole("button", { name: "取登录验证码" })).toBeVisible();
   const joined = row(page, "reader@example.com");
-  await expect(joined).toContainText(/2026年11月\d+日/);
+  // Both days come from the times the core gave for this row: its times follow the clock.
+  const reader = ((await (await page.request.get("/api/invites")).json()).invites as { email: string; invited_at: string; joined_at: string }[]).find((i) => i.email === "reader@example.com")!;
+  await expect(joined.locator("td").nth(1)).toContainText(zhDay(reader.invited_at, timezoneId));
+  await expect(joined.locator("td").nth(2)).toContainText(zhDay(reader.joined_at, timezoneId));
   await expect(joined.getByRole("button", { name: "撤回" })).toHaveCount(0);
   await expect(joined.locator("a")).toHaveAttribute("href", "/users/usr_0001");
   await expect(page.getByTestId("mail-note")).toHaveText("没配发信服务：不会发邀请通知。邀请之后，在这里取登录验证码转给对方。");
