@@ -16,11 +16,6 @@ binding = "ASSETS"
 not_found_handling = "single-page-application"
 run_worker_first = true
 
-# The core. The portal calls its operator interface (/admin/…) through this binding.
-[[services]]
-binding = "CORE"
-service = "keepessence-core"
-
 # The landing page's beta sign-up list. The portal reads it and fills in invited_at.
 [[d1_databases]]
 binding = "WAITLIST"
@@ -28,5 +23,5 @@ database_name = "keepessence-waitlist"
 # Self-hosters: replace with the id of your own sign-up database.
 database_id = "42912f0f-09f6-4f54-93e6-56c23c9bd17d"
 
-# Secrets (wrangler secret put …): ADMIN_PASSWORD, SESSION_KEY, CORE_ADMIN_SECRET.
-# Local development only: CORE_URL, when set, is fetched instead of the CORE binding.
+# Secrets (wrangler secret put …): ADMIN_PASSWORD, SESSION_KEY, CORE_ADMIN_SECRET, CORE_URL.
+# CORE_URL is the core's address. The portal reaches the core only through it: there is no service binding.
