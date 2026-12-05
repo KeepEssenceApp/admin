@@ -47,14 +47,14 @@ export interface Env {
   ADMIN_PASSWORD?: string;
   SESSION_KEY?: string;
   CORE_ADMIN_SECRET?: string;
-  /** Local development only: fetched instead of the CORE binding. */
+  /** The core's address. The portal reaches the core only through it: no CORE binding is declared any more. */
   CORE_URL?: string;
 }
 
 const MAX_FAILURES = 5;
 const FAILURE_WINDOW_MS = 10 * 60 * 1000;
 const MAX_BODY_BYTES = 256 * 1024;
-/** The host is only a label: the request goes through the service binding, not the network. */
+/** Used only with a CORE service binding (none is declared any more): the host is a label, not a network address. */
 const CORE_ORIGIN = "https://keepessence.app";
 
 const PRIVATE = {

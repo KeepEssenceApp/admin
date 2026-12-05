@@ -65,7 +65,7 @@ npm install
 npm run dev        # http://127.0.0.1:8821，口令 local-operator-password
 ```
 
-`npm run dev` 先构建，再做三件事：在 8822 端口起假核心；建一个全新的本地 D1 当报名数据库，灌进官网的表结构和编的名单；用 `wrangler dev` 在 8821 端口跑 Worker。本机用变量 `CORE_URL` 指向假核心，设了它就不走服务绑定。每次启动名单都回到初始状态。
+`npm run dev` 先构建，再做三件事：在 8822 端口起假核心；建一个全新的本地 D1 当报名数据库，灌进官网的表结构和编的名单；用 `wrangler dev` 在 8821 端口跑 Worker。本机用变量 `CORE_URL` 指向假核心；部署后的后台同样只经 `CORE_URL` 调核心。每次启动名单都回到初始状态。
 
 改界面时另开一个终端跑 `npm run dev:app`（http://127.0.0.1:8823，带热更新，`/api` 转给 8821）。
 
@@ -95,13 +95,13 @@ KE_ADMIN_URL=https://admin.example.com KE_ADMIN_PASSWORD=… npm run e2e
 1. 改 `wrangler.toml`：
    - `routes` 里的域名换成你自己的（这个域名的 zone 要在你的账户里）。
    - `[[d1_databases]]` 的 `database_id` 换成你的报名数据库的 id（`wrangler d1 list` 能看到）。没有官网、也没有报名名单的话，建一个空库，把 `dev/waitlist/0001_waitlist.sql` 灌进去：登录限速要用里面的 `attempts` 表。
-   - `[[services]]` 的 `service` 是核心那个 Worker 的名字。
-2. 设三个密钥：
+2. 设四个密钥：
 
    ```sh
    npx wrangler secret put ADMIN_PASSWORD      # 运营者口令，自己定，够长
    npx wrangler secret put SESSION_KEY         # 给会话 cookie 签名的随机串，例如 openssl rand -base64 48 的输出
    npx wrangler secret put CORE_ADMIN_SECRET   # 和核心的 ADMIN_SECRET 一样
+   npx wrangler secret put CORE_URL            # 核心的地址，到域名为止，例如 https://core.example.com；后台只经它调核心
    ```
 
    第一次 `secret put` 时 Worker 还不存在，wrangler 会问要不要先建一个，答是。
@@ -116,7 +116,7 @@ KE_ADMIN_URL=https://admin.example.com KE_ADMIN_PASSWORD=… npm run e2e
    `wrangler deploy` 会按 `routes` 把自定义域名接上。
 4. 打开域名，用口令登录。概览里看得到数字、定时任务不是红的，就是通了。也可以跑上面那条「对着部署好的后台查一遍」。
 
-换口令：重新 `secret put ADMIN_PASSWORD`。让所有已登录的会话立刻失效：换 `SESSION_KEY`。不要设 `CORE_URL`，它只给本机开发用。
+换口令：重新 `secret put ADMIN_PASSWORD`。让所有已登录的会话立刻失效：换 `SESSION_KEY`。`CORE_URL` 要一直设着：后台只经它调核心，没有服务绑定；删掉它或设成空，后台就读不到核心（接口回 502）。
 
 ## 没验的
 
