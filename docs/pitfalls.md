@@ -25,7 +25,8 @@
 - **报名表的语言叫 `zh-Hans`，核心叫 `zh`。** 邀请通知要按报名时的页面语言发，后台交给核心的是核心的名字：`zh-Hans`（和以 `zh-` 开头的）换成 `zh`，`en`（和 `en-` 开头的）换成 `en`，别的不交，核心用缺省的英文。同一个邮箱有几行报名时用最新的一行。`tests/waitlist.test.ts` 的 `mailLanguages` 有测试。
 - **「失败」要按原因分开显示，认不出的按「结果未知」。** 核心给的原因是固定的几个值（`refused`、`error`、`unconfirmed`）；`unconfirmed` 的意思是信可能已经发出，所以不写「撤回再邀请」的建议，改写「再邀请可能让对方收到第二封」。核心将来加了新的原因、或者一个失败没带原因时，后台按 `unconfirmed` 显示，不当成确定失败。端到端里用假核心的 `invite_mail` 钩子摆出各种状态，`old_core` 钩子摆出还没有这两个字段的旧核心（列表照常显示，邀请通知那一列是「—」）。
 
-- **从报名名单邀请后说什么，看核心返回的 `added` / `already`，不看提交了几个。** 两位管理员各开一页、第一位已经邀请了同一个人，第二位那页（没刷新）仍显示「邀请」按钮；核心对已有的地址什么都不动、也不再请求发信，返回 `already`。如果只按提交 1 个就说「请求了一封邀请通知」，是误报。`src/shared/waitlist.ts` 的 `inviteNote` 选句子：在 `added` 里 → `waitlist.done_one`，在 `already` 里 → `waitlist.done_one_already`，都不在（`invalid`，或答复没提到它）→ 既有的 `invites.add_invalid`，按失败显示。地址按去空格、小写比较，和名单一致。多人仍用 `waitlist.done_many` 的计数。英文 `done_many` 不分单复数，写成「标签: 数字」，因为 `{s:n}` 套不上 people/person、was/were。
+- **从报名名单邀请后说什么，看核心返回的 `added` / `already`，不看提交了几个。** 两位管理员各开一页、第一位已经邀请了同一个人，第二位那页（没刷新）仍显示「邀请」按钮；核心对已有的地址什么都不动，返回 `already`。如果只按提交 1 个就说「已邀请」，是误报。`src/shared/waitlist.ts` 的 `inviteNote` 选句子：在 `added` 里 → `waitlist.done_one`，在 `already` 里 → `waitlist.done_one_already`，都不在（`invalid`，或答复没提到它）→ 既有的 `invites.add_invalid`，按失败显示。地址按去空格、小写比较，和名单一致。多人仍用 `waitlist.done_many` 的计数。英文 `done_many` 不分单复数，写成「标签: 数字」，因为 `{s:n}` 套不上 people/person、was/were。
+- **界面上关于邀请通知的话写的是现状，不是设计（admin#7，2026-12-18）。** spec 的 `product/admin.md`、`product/mail.md` 写邀请时发一封邀请通知；核心的 main 上没有发这封信的东西，邀请名单也不带它的状态。所以六句话（`invites.mail_on`、`invites.mail_off`、`invites.add_hint`、`waitlist.done_one`、`waitlist.done_many`、`waitlist.done_one_already`，中英各一）不说「会请求发一封邀请通知」，改说「不会给对方发邀请通知，要自己把邀请告诉对方」。「邀请通知」一列、列里的状态字、交给核心的报名语言都没动，现在这一列全是「—」。`tests/waitlist.test.ts` 有一条守着：整本词典里没有一句说会请求或会发邀请通知。**等核心真的发这封信了，要另开单把这六句改回去，那条用例跟着改**；端到端里的假核心（`dev/fake.mjs`）一直演的是会发信的核心，状态那一列的用例不用动。
 
 ## 测试
 

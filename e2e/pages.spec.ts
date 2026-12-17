@@ -211,7 +211,7 @@ test("invitations: the list with invited and joined times", async ({ page, timez
   await expect(joined.locator("td").nth(2)).toContainText(zhDay(reader.joined_at, timezoneId));
   await expect(joined.getByRole("button", { name: "撤回" })).toHaveCount(0);
   await expect(joined.locator("a")).toHaveAttribute("href", "/users/usr_0001");
-  await expect(page.getByTestId("mail-note")).toHaveText("没配发信服务：不会发邀请通知。邀请之后，在这里取登录验证码转给对方。");
+  await expect(page.getByTestId("mail-note")).toHaveText("发出邀请不会给对方发邀请通知，要自己把邀请告诉对方。没配发信服务：邀请之后，在这里取登录验证码转给对方。");
 });
 
 test("users: the table, find, the status filter and paging", async ({ page }) => {
