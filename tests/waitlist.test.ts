@@ -4,7 +4,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { csvCell, waitlistCsv } from "../src/shared/csv";
 import { isEmail, parseEmails } from "../src/shared/emails";
-import { inviteNote, joinStatus, mailLanguages, waitlistCounts, type Invite, type InviteAnswer, type Signup } from "../src/shared/waitlist";
+import { carriesMailState, inviteNote, joinStatus, mailLanguages, showsMailColumn, waitlistCounts, type Invite, type InviteAnswer, type InviteMail, type Signup } from "../src/shared/waitlist";
 import { CSV_HEAD, LABELS, label, labels } from "../src/i18n/labels";
 import { bytes, t } from "../src/i18n";
 import { zh } from "../src/i18n/zh";
@@ -168,6 +168,98 @@ describe("the language of the invitation mail", () => {
   it("takes the newest of several rows for one email (the list comes newest first)", () => {
     const rows = [signup("ada@example.com", { id: 2, lang: "zh-Hans" }), signup("ada@example.com", { id: 1, lang: "en" })];
     expect(mailLanguages(rows, ["ada@example.com"])).toEqual({ "ada@example.com": "zh" });
+  });
+});
+
+// admin#9: the invitation list draws its notice column only when some row carries a notice state. The core as it is
+// today gives none, and a column of 「—」 would say there is a mail that nothing sends. Made-up addresses only.
+describe("the notice column of the invitation list", () => {
+  const at = "2026-11-24T10:01:00.000Z";
+  const withMail = (email: string, mail: unknown, joined = false): Invite => ({ ...invitation(email, joined), mail: mail as InviteMail | null });
+  /** Every way a row can be without a state: the field absent, null, and a mail that names none. */
+  const stateless = (): Invite[] => [
+    invitation("absent@example.com"),
+    invitation("absent.joined@example.com", true),
+    withMail("null@example.com", null),
+    withMail("undefined@example.com", undefined),
+    withMail("no.state@example.com", { at, reason: null }),
+    withMail("null.state@example.com", { state: null, at, reason: null }),
+    withMail("empty.state@example.com", { state: "", at, reason: null }),
+  ];
+  const STATES: InviteMail[] = [
+    { state: "queued", at, reason: null },
+    { state: "sending", at, reason: null },
+    { state: "accepted", at, reason: null },
+    { state: "not_sent", at, reason: "no_mail_service" },
+    { state: "failed", at, reason: "refused" },
+    { state: "failed", at, reason: "error" },
+    { state: "failed", at, reason: "unconfirmed" },
+    { state: "failed", at: null, reason: null },
+    // A state this portal has no words for is still a state: the cell says 「状态：…」.
+    { state: "teleported", at, reason: null },
+  ];
+
+  it("is not drawn when no row carries a state: the field absent (the core as it is today), null, or a mail that names no state", () => {
+    const rows = stateless();
+    expect(showsMailColumn(rows)).toBe(false);
+    // Each of them alone, too: none of these shapes brings the column back.
+    for (const row of rows) expect([row.email, showsMailColumn([row])]).toEqual([row.email, false]);
+    // The list as the core gives it today: email, invited, joined, account id, and nothing else.
+    expect(showsMailColumn([invitation("ada@example.com"), invitation("bo@example.com", true)])).toBe(false);
+  });
+
+  it("is not drawn for an empty list", () => {
+    expect(showsMailColumn([])).toBe(false);
+  });
+
+  it("is drawn as soon as one row carries a state, whichever state it is, and wherever the row is in the list", () => {
+    for (const mail of STATES) {
+      const one = withMail("one@example.com", mail);
+      const label = `${mail.state} ${mail.reason}`;
+      expect([label, showsMailColumn([one])]).toEqual([label, true]);
+      // One row among many without a state: first, last or in the middle.
+      expect([label, showsMailColumn([one, ...stateless()])]).toEqual([label, true]);
+      expect([label, showsMailColumn([...stateless(), one])]).toEqual([label, true]);
+      expect([label, showsMailColumn([...stateless(), one, ...stateless()])]).toEqual([label, true]);
+    }
+    expect(showsMailColumn(STATES.map((mail, n) => withMail(`all${n}@example.com`, mail)))).toBe(true);
+  });
+
+  it("a row carries a state only when its mail names one", () => {
+    expect(stateless().filter(carriesMailState).map((i) => i.email)).toEqual([]);
+    expect(STATES.map((mail) => carriesMailState({ mail }))).toEqual(STATES.map(() => true));
+  });
+
+  it("only the column is hidden: its name and every state word are still in both dictionaries, unchanged", () => {
+    const words = (d: Record<string, string>) => Object.fromEntries(Object.entries(d).filter(([key]) => key === "invites.mail" || key.startsWith("invites.mail.")));
+    expect(words(zh)).toEqual({
+      "invites.mail": "邀请通知",
+      "invites.mail.queued": "排队中",
+      "invites.mail.sending": "发送中",
+      "invites.mail.accepted": "已受理（不等于送达）",
+      "invites.mail.not_sent": "没发：没配发信服务",
+      "invites.mail.failed.refused": "失败：发信服务拒绝了",
+      "invites.mail.failed.error": "失败：没有发出",
+      "invites.mail.failed.unconfirmed": "结果未知：可能已经发出",
+      "invites.mail.other": "状态：{state}",
+      "invites.mail.none": "—",
+      "invites.mail.fix_again": "修好配置后，可以撤回再邀请。",
+      "invites.mail.second": "再邀请可能让对方收到第二封。",
+    });
+    expect(words(en)).toEqual({
+      "invites.mail": "Invitation mail",
+      "invites.mail.queued": "Queued",
+      "invites.mail.sending": "Sending",
+      "invites.mail.accepted": "Accepted (not the same as delivered)",
+      "invites.mail.not_sent": "Not sent: no mail service",
+      "invites.mail.failed.refused": "Failed: the mail service refused it",
+      "invites.mail.failed.error": "Failed: it was not sent",
+      "invites.mail.failed.unconfirmed": "Result unknown: it may have gone out",
+      "invites.mail.other": "State: {state}",
+      "invites.mail.none": "—",
+      "invites.mail.fix_again": "Fix the setting, then you can withdraw and invite again.",
+      "invites.mail.second": "Inviting again may send the person a second mail.",
+    });
   });
 });
 

@@ -3,6 +3,7 @@ import { ApiError, del, get, post } from "../api";
 import { Loading, Sheet, State, Table } from "../components/ui";
 import { clock, dateTime, t, type Key } from "../i18n";
 import { say, sayError, useLoad } from "../lib";
+import { showsMailColumn } from "../shared/waitlist";
 import type { Invite, InviteResult, Invites, LoginCode } from "../types";
 
 /** The code is held only while this panel is open. */
@@ -71,6 +72,8 @@ export function InvitesPage() {
   const [busy, setBusy] = useState(false);
   const [invalid, setInvalid] = useState<string[]>([]);
   const [code, setCode] = useState<{ email: string; code: LoginCode } | null>(null);
+  // The notice column is drawn only when some row of the list carries a state (admin#9): header and cells together.
+  const mailColumn = !!data && showsMailColumn(data.invites);
 
   async function add(ev: Event) {
     ev.preventDefault();
@@ -148,7 +151,7 @@ export function InvitesPage() {
                   <th>{t("invites.email")}</th>
                   <th>{t("invites.invited")}</th>
                   <th>{t("invites.joined")}</th>
-                  <th>{t("invites.mail")}</th>
+                  {mailColumn && <th>{t("invites.mail")}</th>}
                   <th>{t("invites.actions")}</th>
                 </tr>
               </thead>
@@ -158,7 +161,7 @@ export function InvitesPage() {
                     <td class="nowrap">{i.user_id ? <a class="link" href={`/users/${encodeURIComponent(i.user_id)}`}>{i.email}</a> : i.email}</td>
                     <td class="nowrap quiet">{dateTime(i.invited_at)}</td>
                     <td class="nowrap">{i.joined_at ? <State dot="solid">{dateTime(i.joined_at)}</State> : <State dot="ring">{t("invites.not_joined")}</State>}</td>
-                    <td><MailCell mail={i.mail} /></td>
+                    {mailColumn && <td><MailCell mail={i.mail} /></td>}
                     <td class="nowrap">
                       <span class="row">
                         <button class="btn quiet small" type="button" disabled={busy} onClick={() => void getCode(i.email)}>

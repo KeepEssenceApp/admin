@@ -1,12 +1,49 @@
 // #106: the invitation list shows the invitation mail as the core reports it, and the portal hands the core each
 // person's sign-up language. The mail itself is the core's: nothing here sends anything.
 import { expect, test, type APIRequestContext, type BrowserContext, type Page } from "@playwright/test";
-import { CHANGE, FAKE, reset, row, said, setFake, signIn } from "./helpers";
+import { CHANGE, FAKE, reset, row, said, setFake, signIn, zhDay } from "./helpers";
 
 test.beforeEach(async ({ request }) => reset(request));
 
 const cell = (page: import("@playwright/test").Page, email: string) => row(page, email).getByTestId("mail-state");
 const requests = async (request: import("@playwright/test").APIRequestContext) => (await (await request.get(`${FAKE}/__test/invite-requests`)).json()) as Record<string, unknown>[];
+
+// admin#9: the notice column is drawn only when some row of the list carries a notice state.
+/** The four seeded invitations that carry a state; every other seeded row has `mail: null`. */
+const WITH_STATE = ["invited.lin@example.com", "invited.omar@example.com", "pending.kai@example.com", "pending.ines@example.com"];
+/** The fake core's hook value that takes the state off these rows (`mail: null`). */
+const stateOff = (emails: string[]) => ({ invite_mail: Object.fromEntries(emails.map((email) => [email, null])) });
+type Listed = { email: string; invited_at: string; joined_at: string | null; mail?: unknown };
+const listed = async (page: Page) => ((await (await page.request.get("/api/invites")).json()) as { invites: Listed[] }).invites;
+/** How many cells the rows have: one number when every row has the same. */
+const cellsPerRow = (page: Page) => page.locator("tbody tr").evaluateAll((rows) => [...new Set(rows.map((r) => r.children.length))]);
+
+/**
+ * No notice column: neither the header nor a cell in any row. The other four columns are where they were, with
+ * the words and the buttons they had (a row that has not joined, and one that has).
+ */
+async function expectNoNoticeColumn(page: Page, timezoneId: string | undefined, rows = 68) {
+  await expect(page.locator("tbody tr")).toHaveCount(rows);
+  await expect(page.locator("thead th")).toHaveText(["邮箱", "邀请时间", "加入时间", "动作"]);
+  await expect(page.locator("thead")).not.toContainText("邀请通知");
+  await expect(page.getByTestId("mail-state")).toHaveCount(0);
+  expect(await cellsPerRow(page)).toEqual([4]);
+
+  const list = await listed(page);
+  const kai = list.find((i) => i.email === "pending.kai@example.com")!;
+  const pending = row(page, kai.email).locator("td");
+  await expect(pending.nth(0)).toHaveText(kai.email);
+  await expect(pending.nth(1)).toContainText(zhDay(kai.invited_at, timezoneId));
+  await expect(pending.nth(2)).toHaveText("还没加入");
+  await expect(pending.nth(3).getByRole("button")).toHaveText(["取登录验证码", "撤回"]);
+
+  const reader = list.find((i) => i.email === "reader@example.com")!;
+  const joined = row(page, reader.email).locator("td");
+  await expect(joined.nth(0).locator("a")).toHaveAttribute("href", "/users/usr_0001");
+  await expect(joined.nth(1)).toContainText(zhDay(reader.invited_at, timezoneId));
+  await expect(joined.nth(2)).toContainText(zhDay(reader.joined_at!, timezoneId));
+  await expect(joined.nth(3).getByRole("button")).toHaveText(["取登录验证码"]);
+}
 
 test("each invitation shows its mail as the core reports it: accepted is not delivered; a refusal can be fixed and invited again; an unknown result may have gone out", async ({ page }) => {
   await signIn(page, "/invites");
@@ -60,12 +97,63 @@ test("the other kinds: sending, not sent, a mail that never left, and what the p
   await expect(cell(page, "pending.ines@example.com")).toContainText("状态：teleported");
 });
 
-test("a core from before the mail (no lang, no mail) still lists, with no mail state", async ({ page, request }) => {
+test("a core whose list has no lang and no mail (the core as it is today) still lists, and the notice column is not drawn: no header, no cell in any row", async ({ page, request, timezoneId }) => {
   await setFake(request, { old_core: true });
   await signIn(page, "/invites");
   await expect(row(page, "invited.lin@example.com")).toBeVisible();
-  await expect(cell(page, "invited.lin@example.com")).toHaveAttribute("data-state", "none");
+  // What the page was given: no row has the field at all.
+  expect((await listed(page)).filter((i) => "mail" in i || "lang" in i)).toEqual([]);
+  await expectNoNoticeColumn(page, timezoneId);
   await expect(page.getByTestId("said")).toHaveCount(0);
+});
+
+test("a list whose every row has mail: null draws no notice column either", async ({ page, request, timezoneId }) => {
+  await setFake(request, stateOff(WITH_STATE));
+  await signIn(page, "/invites");
+  // What the page was given: every row has the field, and it is null.
+  expect((await listed(page)).filter((i) => i.mail !== null)).toEqual([]);
+  await expectNoNoticeColumn(page, timezoneId);
+});
+
+test("one row with a state is enough: the column is drawn for every row, the state in its words and 「—」 for the rows without one", async ({ page, request }) => {
+  // Only pending.ines keeps its state (queued); the other 67 rows have none.
+  await setFake(request, stateOff(WITH_STATE.filter((email) => email !== "pending.ines@example.com")));
+  await signIn(page, "/invites");
+  expect((await listed(page)).filter((i) => i.mail !== null).map((i) => i.email)).toEqual(["pending.ines@example.com"]);
+
+  await expect(page.locator("tbody tr")).toHaveCount(68);
+  await expect(page.locator("thead th")).toHaveText(["邮箱", "邀请时间", "加入时间", "邀请通知", "动作"]);
+  expect(await cellsPerRow(page)).toEqual([5]);
+  await expect(page.getByTestId("mail-state")).toHaveCount(68);
+  // The notice cell is the fourth, between the joined time and the buttons.
+  const ines = row(page, "pending.ines@example.com").locator("td");
+  await expect(ines.nth(2)).toHaveText("还没加入");
+  await expect(ines.nth(3).getByTestId("mail-state")).toHaveAttribute("data-state", "queued");
+  await expect(ines.nth(3)).toContainText("排队中");
+  await expect(ines.nth(4).getByRole("button")).toHaveText(["取登录验证码", "撤回"]);
+  // The rows without a state show what they showed before.
+  await expect(page.locator('[data-testid="mail-state"][data-state="none"]')).toHaveCount(67);
+  for (const email of ["invited.lin@example.com", "joined.mei@example.com", "reader@example.com"]) await expect(cell(page, email)).toHaveText("—");
+});
+
+test("the column follows the list, it is not switched off: it comes with the first row that carries a state and goes with the last", async ({ page, request, timezoneId }) => {
+  await setFake(request, stateOff(WITH_STATE));
+  await signIn(page, "/invites");
+  await expectNoNoticeColumn(page, timezoneId);
+
+  // The fake core gives a new invitation a state (not sent: no mail service), so the list now has one row with a state.
+  await page.locator('textarea[name="emails"]').fill("fresh.one@example.com");
+  await page.getByRole("button", { name: "加入邀请名单" }).click();
+  await expect(cell(page, "fresh.one@example.com")).toContainText("没发：没配发信服务");
+  await expect(page.locator("thead th")).toHaveText(["邮箱", "邀请时间", "加入时间", "邀请通知", "动作"]);
+  await expect(page.locator("tbody tr")).toHaveCount(69);
+  expect(await cellsPerRow(page)).toEqual([5]);
+  await expect(page.locator('[data-testid="mail-state"][data-state="none"]')).toHaveCount(68);
+
+  // Withdrawn: no row carries a state any more, and the column is gone again.
+  await row(page, "fresh.one@example.com").getByRole("button", { name: "撤回" }).click();
+  await expect(row(page, "fresh.one@example.com")).toHaveCount(0);
+  await expectNoNoticeColumn(page, timezoneId);
 });
 
 test("a new invitation shows as queued when mail is configured, and as not sent when it is not", async ({ page, request }) => {
@@ -231,6 +319,26 @@ test.describe("in English", () => {
     await expect(cell(page, "pending.kai@example.com")).toContainText("Failed: the mail service refused it");
     await expect(cell(page, "pending.kai@example.com")).toContainText("Fix the setting, then you can withdraw and invite again.");
     await expect(cell(page, "pending.ines@example.com")).toContainText("Queued");
+    await expect(page.locator("thead th")).toHaveText(["Email", "Invited", "Joined", "Invitation mail", "Actions"]);
+  });
+
+  test("no row with a state: no \"Invitation mail\" column in English either, and it is back with one row that has a state", async ({ page, request }) => {
+    await setFake(request, { old_core: true });
+    await signIn(page, "/invites");
+    await expect(page.locator("tbody tr")).toHaveCount(68);
+    await expect(page.locator("thead th")).toHaveText(["Email", "Invited", "Joined", "Actions"]);
+    await expect(page.getByTestId("mail-state")).toHaveCount(0);
+    expect(await cellsPerRow(page)).toEqual([4]);
+    const pending = row(page, "pending.kai@example.com").locator("td");
+    await expect(pending.nth(2)).toHaveText("Not joined yet");
+    await expect(pending.nth(3).getByRole("button")).toHaveText(["Get a sign-in code", "Withdraw"]);
+
+    await setFake(request, { old_core: false, ...stateOff(WITH_STATE.filter((email) => email !== "pending.ines@example.com")) });
+    await page.reload();
+    await expect(page.locator("thead th")).toHaveText(["Email", "Invited", "Joined", "Invitation mail", "Actions"]);
+    expect(await cellsPerRow(page)).toEqual([5]);
+    await expect(cell(page, "pending.ines@example.com")).toContainText("Queued");
+    await expect(cell(page, "invited.lin@example.com")).toHaveText("—");
   });
 
   test("the notes read in English: no invitation mail is sent, tell the person yourself", async ({ page, request }) => {
