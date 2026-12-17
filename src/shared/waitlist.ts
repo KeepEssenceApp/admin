@@ -37,6 +37,26 @@ export interface Invite {
 }
 
 /**
+ * Whether this invitation carries a state for its notice mail: `mail` is there and names a state. Absent
+ * (a core whose list has no such field, as the core is today) and null (an invitation with no notice) are
+ * both "no state"; so is a `mail` that names none.
+ */
+export function carriesMailState(invite: Pick<Invite, "mail">): boolean {
+  const state: unknown = invite.mail?.state;
+  return typeof state === "string" && state !== "";
+}
+
+/**
+ * Whether the invitation list draws its notice column (admin#9): only when at least one row carries a state.
+ * When no row does, neither the header nor any row's cell is drawn: a column of 「—」 tells the operator there
+ * is a mail that nothing sends. It is not "never": the day the core's list carries the state, the column is
+ * back by itself, for every row (those without a state show 「—」).
+ */
+export function showsMailColumn(invites: Pick<Invite, "mail">[]): boolean {
+  return invites.some(carriesMailState);
+}
+
+/**
  * The language of each person's notice mail: the page they signed up from. The sign-up form records
  * `zh-Hans` or `en`; the core names `zh` and `en`. A language that is neither is left out, and the core
  * then uses its default. With several rows for one email the newest (the first, they come newest first) wins.
