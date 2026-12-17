@@ -197,9 +197,12 @@ describe("the sentence after inviting from the sign-up list", () => {
       return out;
     };
   };
-  const ASKED = "one invitation mail is requested";
+  // admin#7: the core sends no invitation mail, so no sentence says one is requested; a new invitation says to tell the person.
+  const TELL = "tell them yourself";
+  const TELL_ZH = "要自己把邀请告诉对方";
+  const ASKED = /is requested|was requested|asks for|requests one|请求/;
 
-  it("one person, two operators: the first invite says a mail is requested, the second says it was already on the list and asks for nothing", () => {
+  it("one person, two operators: the first invite says no invitation mail is sent and to tell the person, the second says it was already on the list and nothing was changed", () => {
     const core = fakeCore();
     const email = "new.ada@example.com";
     const first = core([email]);
@@ -209,22 +212,26 @@ describe("the sentence after inviting from the sign-up list", () => {
 
     const zh1 = say("zh-CN", [email], first);
     expect(zh1.key).toBe("waitlist.done_one");
-    expect(zh1.text).toContain("请求发一封邀请通知");
+    expect(zh1.text).toBe("已邀请 new.ada@example.com，这个邮箱可以登录了。不会给对方发邀请通知，要自己把邀请告诉对方。");
+    expect(zh1.text).not.toMatch(ASKED);
     expect(zh1.bad).toBe(false);
     const zh2 = say("zh-CN", [email], second);
     expect(zh2.key).toBe("waitlist.done_one_already");
-    expect(zh2.text).toBe("new.ada@example.com 本来就在邀请名单里，这次没有再请求邀请通知，原来的状态在「邀请」页看。");
-    expect(zh2.text).not.toContain("请求发一封");
+    expect(zh2.text).toBe("new.ada@example.com 本来就在邀请名单里，这次没有改动。");
+    expect(zh2.text).not.toMatch(ASKED);
+    expect(zh2.text).not.toContain(TELL_ZH);
     expect(zh2.text).not.toContain("已邀请");
     expect(zh2.bad).toBe(false);
 
     const en1 = say("en-GB", [email], first);
     expect(en1.key).toBe("waitlist.done_one");
-    expect(en1.text).toContain(ASKED);
+    expect(en1.text).toBe("Invited new.ada@example.com. This email can sign in now. No invitation mail is sent: tell them yourself that they are invited.");
+    expect(en1.text).not.toMatch(ASKED);
     const en2 = say("en-GB", [email], second);
     expect(en2.key).toBe("waitlist.done_one_already");
-    expect(en2.text).toBe("new.ada@example.com was already on the invitation list, so no new invitation mail was requested. Its state is on Invitations.");
-    expect(en2.text).not.toContain(ASKED);
+    expect(en2.text).toBe("new.ada@example.com was already on the invitation list. Nothing was changed.");
+    expect(en2.text).not.toMatch(ASKED);
+    expect(en2.text).not.toContain(TELL);
     expect(en2.text).not.toContain("Invited ");
   });
 
@@ -242,7 +249,8 @@ describe("the sentence after inviting from the sign-up list", () => {
       const en = say("en-GB", ["bad.address"], answer);
       expect(en.text).toBe("Invalid: bad.address");
       expect(en.bad).toBe(true);
-      expect(en.text).not.toContain(ASKED);
+      expect(en.text).not.toMatch(ASKED);
+      expect(en.text).not.toContain(TELL);
     }
   });
 
@@ -259,25 +267,44 @@ describe("the sentence after inviting from the sign-up list", () => {
     expect([answer.added.length, answer.already.length]).toEqual([1, 1]);
     const zh = say("zh-CN", emails, answer);
     expect(zh.key).toBe("waitlist.done_many");
-    expect(zh.text).toBe("已邀请 1 人，另有 1 人本来就在邀请名单里。配好发信服务时，每个新邀请的人会请求发一封邀请通知，结果在「邀请」页看。");
-    expect(say("en-GB", emails, answer).text).toBe("New invitations: 1. Already on the invitation list: 1. When mail is configured, one invitation mail is requested for each new invitation; its state is on Invitations.");
+    expect(zh.text).toBe("已邀请 1 人，另有 1 人本来就在邀请名单里。不会给新邀请的人发邀请通知，要自己把邀请告诉他们。");
+    expect(say("en-GB", emails, answer).text).toBe("New invitations: 1. Already on the invitation list: 1. No invitation mail is sent: tell each new person yourself that they are invited.");
     // All of them already on the list: still the many-sentence (its counts say 0 and 2); that branch is not changed here.
     const all = core(emails);
     expect(inviteNote(emails, all).key).toBe("waitlist.done_many");
-    expect(say("en-GB", emails, all).text).toBe("New invitations: 0. Already on the invitation list: 2. When mail is configured, one invitation mail is requested for each new invitation; its state is on Invitations.");
+    expect(say("en-GB", emails, all).text).toBe("New invitations: 0. Already on the invitation list: 2. No invitation mail is sent: tell each new person yourself that they are invited.");
   });
 
   it("the English counts sentence reads for any count, with no singular or plural to get wrong: 'label: number'", () => {
     for (const [added, already] of [[2, 0], [0, 2], [1, 1], [1, 0], [0, 1], [5, 3]]) {
       const answer = { added: Array.from({ length: added }, (_, i) => `a${i}@example.com`), already: Array.from({ length: already }, (_, i) => `b${i}@example.com`), invalid: [] };
       const text = say("en-GB", ["x@example.com", "y@example.com"], answer).text;
-      expect(text).toBe(`New invitations: ${added}. Already on the invitation list: ${already}. When mail is configured, one invitation mail is requested for each new invitation; its state is on Invitations.`);
+      expect(text).toBe(`New invitations: ${added}. Already on the invitation list: ${already}. No invitation mail is sent: tell each new person yourself that they are invited.`);
       expect(text).not.toMatch(/people|were|more|Invited/);
     }
   });
 
-  it("the Chinese counts sentence is the one it was", () => {
-    expect(zh["waitlist.done_many"]).toBe("已邀请 {added} 人，另有 {already} 人本来就在邀请名单里。配好发信服务时，每个新邀请的人会请求发一封邀请通知，结果在「邀请」页看。");
+  it("the Chinese counts sentence keeps its counts, and says what is true now", () => {
+    expect(zh["waitlist.done_many"]).toBe("已邀请 {added} 人，另有 {already} 人本来就在邀请名单里。不会给新邀请的人发邀请通知，要自己把邀请告诉他们。");
+  });
+
+  it("no sentence of the interface says an invitation mail is requested or will be sent; the note above the list and a new invitation say to tell the person (admin#7)", () => {
+    const promise = /请求发|会发一封|会请求|发一封邀请通知|is requested|was requested|asks for one|requests one|will be sent/;
+    const hits: string[] = [];
+    for (const [lang, words] of [["zh", zh], ["en", en]] as const) {
+      for (const [key, text] of Object.entries(words)) if (promise.test(text)) hits.push(`${lang} ${key}`);
+    }
+    expect(hits).toEqual([]);
+    for (const key of ["invites.mail_on", "invites.mail_off"] as const) {
+      expect(zh[key].startsWith("发出邀请不会给对方发邀请通知，要自己把邀请告诉对方。")).toBe(true);
+      expect(en[key].startsWith("Inviting does not send the person an invitation mail: tell them yourself that they are invited.")).toBe(true);
+    }
+    expect(zh["invites.add_hint"]).toBe("一行一个，或用逗号隔开。");
+    expect(en["invites.add_hint"]).toBe("One per line, or separated by commas.");
+    for (const key of ["waitlist.done_one", "waitlist.done_many"] as const) {
+      expect(zh[key]).toMatch(/不会给.+发邀请通知，要自己把邀请告诉/);
+      expect(en[key]).toMatch(/No invitation mail is sent: tell .+ yourself that they are invited\.$/);
+    }
   });
 
   it("has the new sentence in both languages, with the address in it", () => {
